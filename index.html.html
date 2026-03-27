@@ -1,0 +1,1731 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HANDS ✦ by Folco Eloy</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --cyan:    #00e5ff;
+      --yellow:  #ffd600;
+      --purple:  #4a1d96;
+      --purple2: #7c3aed;
+      --bg:      #06060f;
+      --bg2:     #0b0b1f;
+      --surface: rgba(255,255,255,0.04);
+      --border:  rgba(0,229,255,0.15);
+      --text:    rgba(255,255,255,0.88);
+      --text2:   rgba(255,255,255,0.42);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Main layout ─────────────────────────────── */
+    #stage { display: flex; flex: 1; min-height: 0; position: relative; }
+
+    /* ── Camera: floating overlay bottom-right ───── */
+    #cam-wrap {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      width: 200px;
+      height: 150px;
+      background: #000;
+      border-radius: 12px;
+      overflow: visible;
+      border: 1.5px solid var(--border);
+      z-index: 30;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.6);
+      cursor: grab;
+      user-select: none;
+    }
+    #cam-wrap.dragging { cursor: grabbing; opacity: 0.85; }
+    #cam-inner {
+      width: 100%; height: 100%;
+      border-radius: 11px;
+      overflow: hidden;
+      position: relative;
+    }
+    /* NO scan lines */
+    #cam-label {
+      position: absolute; top: 6px; left: 8px;
+      font-size: 8px; letter-spacing: 0.12em;
+      color: rgba(0,229,255,0.6); font-weight: 600;
+      text-transform: uppercase; z-index: 5;
+      pointer-events: none;
+    }
+    /* Hand color legend */
+    #cam-legend {
+      position: absolute; bottom: 6px; left: 0; right: 0;
+      display: flex; justify-content: space-around;
+      z-index: 5; pointer-events: none;
+    }
+    #cam-legend span {
+      font-size: 8px; font-weight: 700;
+      padding: 2px 5px; border-radius: 4px;
+      letter-spacing: 0.04em;
+    }
+    #cam-legend .leg-r { color: #00e5ff; background: rgba(0,229,255,0.12); border: 1px solid rgba(0,229,255,0.3); }
+    #cam-legend .leg-l { color: #ffd600; background: rgba(255,214,0,0.12); border: 1px solid rgba(255,214,0,0.3); }
+    /* Resize handle */
+    #cam-resize {
+      position: absolute; bottom: -4px; right: -4px;
+      width: 18px; height: 18px;
+      background: var(--cyan);
+      border-radius: 50%;
+      cursor: nwse-resize;
+      z-index: 35;
+      box-shadow: 0 0 8px rgba(0,229,255,0.5);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 8px; color: #06060f; font-weight: 700;
+    }
+    #video {
+      width: 100%; height: 100%;
+      object-fit: cover; transform: scaleX(-1);
+    }
+    #hand-canvas {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      transform: scaleX(-1); z-index: 3;
+    }
+
+    /* ── Slide panel ─────────────────────────────── */
+    #slide-panel {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      transition: background 0.5s ease;
+    }
+
+    .slide {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 60px;
+      text-align: center;
+      opacity: 0;
+      transform: translateX(40px);
+      transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.16,1,0.3,1);
+      pointer-events: none;
+    }
+    .slide.active  { opacity: 1; transform: translateX(0); pointer-events: auto; }
+    .slide.exit    { opacity: 0; transform: translateX(-40px); }
+
+    .slide-emoji { font-size: 64px; margin-bottom: 20px; line-height: 1; filter: drop-shadow(0 0 20px rgba(0,229,255,0.4)); }
+    .slide h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 48px; font-weight: 700;
+      line-height: 1.1; margin-bottom: 16px;
+      color: var(--yellow);
+      text-shadow: 0 0 30px rgba(255,214,0,0.35);
+    }
+    .slide p { font-size: 20px; color: var(--text2); max-width: 520px; line-height: 1.7; }
+
+    /* ── Laser / draw canvases ───────────────────── */
+    #laser-canvas, #draw-canvas {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    #draw-canvas  { z-index: 5; }
+    #laser-canvas { z-index: 6; }
+
+    /* ── Swipe hint ──────────────────────────────── */
+    #swipe-indicator {
+      position: absolute; top: 50%;
+      transform: translateY(-50%);
+      font-size: 36px; opacity: 0;
+      transition: opacity 0.15s, left 0.15s;
+      pointer-events: none;
+    }
+
+    /* ── HUD ─────────────────────────────────────── */
+    #hud {
+      height: 56px;
+      min-height: 56px;
+      background: rgba(6,6,15,0.97);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      flex-shrink: 0;
+      backdrop-filter: blur(12px);
+      overflow: hidden;
+    }
+    #gesture-label {
+      display: flex; align-items: center; gap: 7px;
+      min-width: 0; flex: 1; overflow: hidden;
+    }
+    #dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #222; flex-shrink: 0;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    #dot.on { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+    #gesture-text {
+      font-size: 11px; color: var(--text2);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #slide-dots { display: flex; gap: 5px; align-items: center; flex-shrink: 0; padding: 0 8px; }
+    .sdot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.15); transition: all 0.2s; }
+    .sdot.on { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+
+    #hud-right {
+      display: flex; align-items: center;
+      gap: 6px; flex-shrink: 0;
+    }
+    #counter { font-size: 13px; color: var(--text2); white-space: nowrap; font-weight: 500; }
+    .hud-btn {
+      font-size: 13px; padding: 6px 14px;
+      background: var(--surface);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 7px; cursor: pointer;
+      color: rgba(255,255,255,0.75); white-space: nowrap;
+      transition: all 0.15s; line-height: 1.4;
+      font-weight: 500;
+    }
+    .hud-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    #mode-btn.companion-on { color: var(--cyan); border-color: rgba(0,229,255,0.35); background: rgba(0,229,255,0.07); }
+    #zoom-btn.zoom-on { color: var(--yellow); border-color: rgba(255,214,0,0.5); background: rgba(255,214,0,0.08); }
+    /* QR input in HUD */
+    #qr-input-wrap { display:flex; align-items:center; gap:4px; }
+    #qr-url-input {
+      font-size:12px; padding:5px 10px; width:150px;
+      background:rgba(255,255,255,0.05);
+      border:1px solid rgba(255,255,255,0.1);
+      border-radius:5px; color:white; outline:none;
+      transition:border-color 0.15s;
+    }
+    #qr-url-input:focus { border-color:var(--cyan); }
+    #qr-url-input::placeholder { color:rgba(255,255,255,0.25); }
+    #qr-apply-btn { font-size:12px; padding:5px 10px; }
+    #brand-hud {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; gap: 4px;
+      padding-left: 6px;
+      border-left: 1px solid rgba(255,255,255,0.08);
+      white-space: nowrap;
+    }
+    #brand-hud .brand-by { font-size: 9px; font-weight: 400; color: rgba(255,255,255,0.35); }
+    #brand-hud .brand-name { color: white; letter-spacing: 0.05em; text-shadow: 0 0 8px rgba(0,229,255,0.4); }
+
+    /* ── Toast ───────────────────────────────────── */
+    #toast {
+      position: fixed; top: 16px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,229,255,0.1);
+      border: 1px solid rgba(0,229,255,0.25);
+      color: var(--cyan); border-radius: 20px;
+      padding: 7px 20px; font-size: 13px;
+      opacity: 0; transition: opacity 0.2s;
+      pointer-events: none; z-index: 999;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+    }
+    #toast.show { opacity: 1; }
+
+    /* ── Color palette ───────────────────────────── */
+    #palette {
+      position: absolute; top: 14px; right: 14px;
+      display: flex; flex-direction: column; gap: 6px; z-index: 10;
+    }
+    .color-btn {
+      width: 24px; height: 24px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.12); cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .color-btn:hover  { transform: scale(1.25); }
+    .color-btn.active { border-color: white; transform: scale(1.25); box-shadow: 0 0 8px currentColor; }
+
+    /* ── Kanban cards ────────────────────────────── */
+    .kcard {
+      position: absolute; width: 160px;
+      padding: 12px 14px; border-radius: 10px;
+      border: 1px solid #333; font-size: 13px;
+      font-weight: 500; line-height: 1.5;
+      cursor: none; user-select: none;
+      color: rgba(255,255,255,0.85);
+      backdrop-filter: blur(6px);
+      transition: box-shadow 0.2s, transform 0.15s;
+    }
+    .kcard small { font-size: 11px; font-weight: 400; opacity: 0.5; display: block; margin-top: 3px; }
+    .kcard.grabbed  { box-shadow: 0 0 0 2px var(--cyan), 0 8px 32px rgba(0,229,255,0.25); transform: scale(1.06); z-index: 20; }
+    .kcard.hovering { box-shadow: 0 0 0 1.5px rgba(0,229,255,0.4); }
+
+    /* ── Zoom ring ───────────────────────────────── */
+    #zoom-ring {
+      position: absolute; border-radius: 50%;
+      border: 2px solid rgba(0,229,255,0.5);
+      pointer-events: none; opacity: 0;
+      transition: opacity 0.2s;
+      transform: translate(-50%, -50%);
+    }
+    #zoom-ring.show { opacity: 1; }
+
+    /* ── Help overlay ────────────────────────────── */
+    #help {
+      position: fixed; bottom: 56px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(6,6,15,0.9);
+      border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 10px; padding: 10px 20px;
+      font-size: 11px; color: var(--text2);
+      pointer-events: none; opacity: 1;
+      transition: opacity 0.5s; line-height: 1.9;
+      backdrop-filter: blur(12px);
+      white-space: nowrap; z-index: 40;
+    }
+    #help.hidden { opacity: 0; pointer-events: none; }
+    #help span { color: var(--cyan); font-weight: 500; }
+
+    /* ── Companion panel ─────────────────────────── */
+    #companion-panel {
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 18px; padding: 32px; height: 100%;
+      background: radial-gradient(ellipse at 50% 0%, rgba(124,58,237,0.15) 0%, var(--bg) 70%);
+      text-align: center;
+    }
+    #companion-panel.active { display: flex; }
+    #companion-panel h2 { font-family: 'Space Grotesk', sans-serif; font-size: 22px; color: var(--cyan); font-weight: 700; }
+    #companion-panel p { font-size: 13px; color: var(--text2); line-height: 1.7; max-width: 400px; }
+    #companion-panel .step { font-size: 12px; color: var(--text2); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; width: 100%; max-width: 420px; text-align: left; line-height: 1.8; }
+    #companion-panel .step b { color: var(--cyan); }
+    #bookmarklet-link { display:inline-block; background:rgba(0,229,255,0.1); border:1.5px solid rgba(0,229,255,0.35); color:var(--cyan); border-radius:8px; padding:7px 16px; font-size:12px; font-weight:600; cursor:grab; text-decoration:none; user-select:none; }
+    #companion-status { font-size:11px; padding:5px 14px; border-radius:20px; background:var(--surface); color:var(--text2); border:1px solid rgba(255,255,255,0.08); }
+    #companion-status.connected { color:#44ff88; border-color:#44ff88; background:rgba(68,255,136,0.07); }
+    #companion-brand img { width:110px; height:110px; border-radius:8px; border:1px solid var(--border); }
+    #companion-brand p { font-size:11px; color:rgba(255,255,255,0.3); margin-top:6px; }
+
+    /* ── Token wall ──────────────────────────────── */
+    #token-wall { display:none; position:fixed; inset:0; background:var(--bg); z-index:9999; flex-direction:column; align-items:center; justify-content:center; }
+    #token-wall.show { display:flex; }
+
+    /* ── Micro-learning overlay ─────────────────── */
+    .micro-card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px; padding: 16px 20px;
+      display: flex; flex-direction: column;
+      align-items: center; gap: 6px; min-width: 130px;
+    }
+    .micro-emoji { font-size: 36px; line-height: 1; }
+    .micro-anim  { font-size: 22px; height: 28px; display: flex; align-items: center; justify-content: center; color: #00e5ff; }
+    .micro-label { font-size: 13px; color: white; font-weight: 600; }
+    .micro-sub   { font-size: 11px; color: rgba(255,255,255,0.4); }
+
+    /* ── Animations ──────────────────────────────── */
+    @keyframes swipeDemo {
+      0%,100% { transform: translateX(0);   opacity:1; }
+      40%      { transform: translateX(-40px); opacity:1; }
+      55%      { transform: translateX(-40px); opacity:0; }
+      56%      { transform: translateX(30px);  opacity:0; }
+      70%      { transform: translateX(0);   opacity:1; }
+    }
+    @keyframes bounceIn {
+      0%   { transform: scale(0.5); opacity:0; }
+      70%  { transform: scale(1.1); opacity:1; }
+      100% { transform: scale(1);   opacity:1; }
+    }
+    @keyframes pulse {
+      0%,100% { transform: scale(1);   opacity:1; }
+      50%     { transform: scale(1.4); opacity:0.7; }
+    }
+    @keyframes wiggle {
+      0%,100% { transform: rotate(-10deg); }
+      50%     { transform: rotate(10deg); }
+    }
+
+    /* ── Logo SVG on slides ──────────────────────── */
+    .hands-logo { margin-bottom: 16px; }
+    /* ── Mobile ──────────────────────────────────── */
+    @media (max-width: 700px) {
+      #hud { padding: 0 10px; gap: 6px; height: 52px; min-height: 52px; }
+      .hud-btn { font-size: 11px; padding: 5px 8px; }
+      #brand-hud { display: none; }
+      #qr-input-wrap { display: none; }
+      #gesture-text { font-size: 10px; }
+      .slide h1 { font-size: 30px; }
+      .slide p  { font-size: 15px; }
+      #cam-wrap { width: 130px; height: 98px; bottom: 58px; right: 8px; }
+      .micro-card { min-width: 100px; padding: 10px 12px; }
+      .micro-emoji { font-size: 26px; }
+      .micro-label { font-size: 11px; }
+      #micro-close-btn { font-size: 13px; padding: 10px 28px; }
+      #slide-dots { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Token wall (shown if token invalid) -->
+<div id="token-wall"></div>
+
+<!-- Microlearning overlay — shows on first visit for 6s -->
+<div id="micro-overlay" style="display:none;position:fixed;inset:0;background:rgba(6,6,15,0.93);z-index:8000;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;backdrop-filter:blur(8px);">
+  <div style="font-family:'Space Grotesk',sans-serif;font-size:20px;color:#00e5ff;font-weight:700;letter-spacing:0.05em;">✦ HANDS — Cómo usarlo</div>
+  <div style="display:flex;gap:28px;flex-wrap:wrap;justify-content:center;max-width:700px;">
+    <div class="micro-card">
+      <div style="display:flex;align-items:center;gap:4px;margin-bottom:2px;">
+        <span style="font-size:32px;animation:bounceIn 0.4s ease 0.1s both;filter:drop-shadow(0 0 8px #00e5ff)">🤚</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;height:32px;">
+        <div style="font-size:28px;animation:swipeDemo 2s ease-in-out infinite;display:inline-block;">🤚</div>
+        <div style="font-size:18px;animation:swipeDemo 2s ease-in-out infinite;color:#ffd600;animation-delay:0.1s">→</div>
+      </div>
+      <div class="micro-label">4 dedos + deslizá</div>
+      <div class="micro-sub">cambiar slide</div>
+    </div>
+    <div class="micro-card">
+      <div class="micro-emoji" style="animation:bounceIn 0.4s ease 0.3s both;">☝️</div>
+      <div class="micro-anim" style="color:#ff3333;animation:pulse 1s ease-in-out infinite;">●</div>
+      <div class="micro-label">Solo índice</div>
+      <div class="micro-sub">puntero láser</div>
+    </div>
+    <div class="micro-card">
+      <div class="micro-emoji" style="animation:bounceIn 0.4s ease 0.5s both;">✌️</div>
+      <div class="micro-anim" style="color:#ffd600;animation:wiggle 0.8s ease-in-out infinite;">✏</div>
+      <div class="micro-label">Índice + mayor</div>
+      <div class="micro-sub">dibujar</div>
+    </div>
+    <div class="micro-card">
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;">
+        <span style="font-size:30px;filter:drop-shadow(0 0 8px #00e5ff);animation:bounceIn 0.4s ease 0.7s both">🤚</span>
+        <span style="font-size:11px;color:#00e5ff;font-weight:700;">DER<br>🔵</span>
+        <span style="font-size:11px;color:#ffd600;font-weight:700;">🟡<br>IZQ</span>
+        <span style="font-size:30px;filter:drop-shadow(0 0 8px #ffd600);animation:bounceIn 0.4s ease 0.9s both;transform:scaleX(-1);display:inline-block">🤚</span>
+      </div>
+      <div class="micro-label">Dos manos</div>
+      <div class="micro-sub">azul=derecha · amarillo=izquierda</div>
+    </div>
+  </div>
+  <div id="micro-bar-wrap" style="width:260px;height:4px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;">
+    <div id="micro-bar" style="height:100%;width:0%;background:var(--cyan);transition:width 0.1s linear;"></div>
+  </div>
+  <button id="micro-close-btn" style="margin-top:4px;padding:12px 40px;background:var(--cyan);color:#06060f;font-size:15px;font-weight:700;border:none;border-radius:10px;cursor:pointer;font-family:'Space Grotesk',sans-serif;letter-spacing:0.04em;box-shadow:0 0 20px rgba(0,229,255,0.4);">¡Entendido, vamos! →</button>
+</div>
+
+<div id="toast"></div>
+
+<div id="help">
+  <span>🖐️ 4 dedos + deslizá</span> → cambia slide &nbsp;·&nbsp;
+  <span>☝️ Índice solo</span> → puntero láser &nbsp;·&nbsp;
+  <span>✌️ Dos dedos</span> → dibujá
+</div>
+
+<div id="stage">
+
+  <!-- Cámara -->
+  <div id="cam-wrap">
+    <div id="cam-resize">⤡</div>
+    <div id="cam-inner">
+      <div id="cam-label">● HANDS LIVE</div>
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="hand-canvas"></canvas>
+      <div id="cam-legend">
+        <span class="leg-l">IZQ 🟡</span>
+        <span class="leg-r">🔵 DER</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slides -->
+  <div id="slide-panel">
+    <canvas id="laser-canvas"></canvas>
+    <canvas id="draw-canvas"></canvas>
+    <div id="swipe-indicator"></div>
+    <div id="zoom-ring"></div>
+
+    <!-- Companion mode panel (visible when controlling Google Slides / Canva) -->
+    <div id="companion-panel">
+      <h2>🖐️ HANDS · Modo Externo</h2>
+      <p>Controlá <b>Google Slides</b> o <b>Canva</b> con tus gestos.<br>Seguí estos 3 pasos:</p>
+      <div class="step"><b>Paso 1</b> — Abrí tu presentación en otra pestaña del mismo navegador y poné en modo presentación.</div>
+      <div class="step"><b>Paso 2</b> — Arrastrá este botón a tu barra de favoritos:<br><br>
+        <a id="bookmarklet-link" draggable="true">📡 HANDS Remote</a>
+      </div>
+      <div class="step"><b>Paso 3</b> — Volvé a la pestaña de tu presentación y hacé clic en el favorito <b>HANDS Remote</b>.</div>
+      <div id="companion-status">⏳ Esperando conexión…</div>
+      <div id="companion-brand">
+        <img id="qr-img" src="" alt="QR" />
+        <p>✦ HANDS · by Folco Eloy</p>
+      </div>
+    </div>
+
+    <!-- Color palette -->
+    <div id="palette">
+      <div class="color-btn active" data-color="#ff3333" style="background:#ff3333"></div>
+      <div class="color-btn" data-color="#00e5ff" style="background:#00e5ff"></div>
+      <div class="color-btn" data-color="#ffd600" style="background:#ffd600"></div>
+      <div class="color-btn" data-color="#7c3aed" style="background:#7c3aed"></div>
+      <div class="color-btn" data-color="#ffffff" style="background:#ffffff"></div>
+    </div>
+
+    <!-- SLIDE 1 -->
+    <div class="slide active" data-bg="radial-gradient(ellipse at 50% 30%, #2d0a5a 0%, #06060f 70%)">
+      <div class="hands-logo" style="margin-bottom:10px;">
+        <svg width="130" height="70" viewBox="0 0 130 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="gl"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <linearGradient id="arc" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%"   stop-color="#ffd600"/>
+              <stop offset="50%"  stop-color="#ffffff"/>
+              <stop offset="100%" stop-color="#7c3aed"/>
+            </linearGradient>
+          </defs>
+          <!-- Left hand: palm down, fingers pointing right-down, YELLOW -->
+          <g filter="url(#gl)">
+            <!-- palm -->
+            <rect x="4" y="30" width="28" height="18" rx="6" fill="#ffd600"/>
+            <!-- fingers pointing right -->
+            <rect x="28" y="12" width="16" height="6" rx="3" fill="#ffd600"/>
+            <rect x="28" y="20" width="18" height="6" rx="3" fill="#ffd600"/>
+            <rect x="28" y="28" width="17" height="6" rx="3" fill="#ffd600"/>
+            <rect x="28" y="36" width="14" height="6" rx="3" fill="#ffd600"/>
+            <!-- thumb pointing up-right -->
+            <rect x="16" y="20" width="6" height="14" rx="3" fill="#ffd600" transform="rotate(-20 16 20)"/>
+          </g>
+          <!-- Right hand: palm down, fingers pointing left-down, BLUE/CYAN -->
+          <g filter="url(#gl)" transform="translate(130,0) scale(-1,1)">
+            <rect x="4" y="30" width="28" height="18" rx="6" fill="#00e5ff"/>
+            <rect x="28" y="12" width="16" height="6" rx="3" fill="#00e5ff"/>
+            <rect x="28" y="20" width="18" height="6" rx="3" fill="#00e5ff"/>
+            <rect x="28" y="28" width="17" height="6" rx="3" fill="#00e5ff"/>
+            <rect x="28" y="36" width="14" height="6" rx="3" fill="#00e5ff"/>
+            <rect x="16" y="20" width="6" height="14" rx="3" fill="#00e5ff" transform="rotate(-20 16 20)"/>
+          </g>
+          <!-- Rainbow arc between them -->
+          <path d="M 48 52 Q 65 8 82 52" stroke="url(#arc)" stroke-width="3.5" fill="none" stroke-linecap="round" filter="url(#gl)"/>
+          <!-- smaller inner arc -->
+          <path d="M 54 52 Q 65 22 76 52" stroke="url(#arc)" stroke-width="1.5" fill="none" stroke-linecap="round" opacity="0.5"/>
+        </svg>
+      </div>
+      <h1 style="margin-bottom:6px;">HANDS</h1>
+      <p style="font-size:15px;color:white;font-weight:500;margin-bottom:4px;">Controlá tus presentaciones con tus manos</p>
+      <p style="font-size:12px;color:rgba(255,255,255,0.45);margin-bottom:14px;">en cualquier plataforma — sin tocar nada</p>
+      <img id="main-qr-s1" src="" style="border-radius:10px;border:2px solid rgba(255,255,255,0.2);width:120px;height:120px;" alt="QR HANDS" />
+      <p style="margin-top:12px;font-size:11px;color:white;letter-spacing:0.1em;font-weight:500;">✦ HANDS · by Folco Eloy</p>
+    </div>
+
+    <div class="slide" data-bg="radial-gradient(ellipse at 30% 50%, #1e0845 0%, #06060f 70%)">
+      <div id="gesture-demo-wrap" style="position:relative;margin-bottom:16px;">
+        <!-- Animated demo hand -->
+        <div id="demo-hand" style="font-size:72px;display:inline-block;animation:swipeDemo 2.4s ease-in-out infinite;filter:drop-shadow(0 0 18px rgba(0,229,255,0.6))">🤚</div>
+      </div>
+      <h1>Gesto: Deslizar Slides</h1>
+      <p style="font-size:18px;color:white;font-weight:500;margin-bottom:12px;">
+        Levantá la mano derecha con los <strong style="color:#00e5ff">4 dedos abiertos</strong><br>
+        como si saludaras a la cámara — luego deslizá.
+      </p>
+      <div style="display:flex;gap:24px;justify-content:center;margin-top:8px;">
+        <div style="text-align:center;background:rgba(0,229,255,0.07);border:1px solid rgba(0,229,255,0.2);border-radius:12px;padding:14px 20px;">
+          <div style="font-size:32px;margin-bottom:6px;">←</div>
+          <div style="font-size:13px;color:white;font-weight:600;">Slide anterior</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.4);margin-top:3px;">mover hacia la derecha</div>
+        </div>
+        <div style="text-align:center;background:rgba(255,214,0,0.07);border:1px solid rgba(255,214,0,0.2);border-radius:12px;padding:14px 20px;">
+          <div style="font-size:32px;margin-bottom:6px;">→</div>
+          <div style="font-size:13px;color:white;font-weight:600;">Slide siguiente</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.4);margin-top:3px;">mover hacia la izquierda</div>
+        </div>
+      </div>
+      <p style="margin-top:16px;font-size:12px;color:rgba(255,255,255,0.3);">La cámara pequeña (abajo a la derecha) te muestra lo que detecta</p>
+    </div>
+
+    <div class="slide" data-bg="radial-gradient(ellipse at 70% 30%, #240a50 0%, #06060f 70%)">
+      <div class="slide-emoji">☝️</div>
+      <h1>Gesto: Puntero</h1>
+      <p>Extendé <strong style="color:#00e5ff">solo el índice</strong>.<br>Un láser rojo sigue tu dedo en pantalla.</p>
+    </div>
+
+    <div class="slide" data-bg="radial-gradient(ellipse at 50% 60%, #2a0a48 0%, #06060f 70%)">
+      <div class="slide-emoji">✌️</div>
+      <h1>Gesto: Dibujar</h1>
+      <p>Extendé <strong style="color:#00e5ff">índice y mayor</strong> juntos.<br>Dibujá sobre la pantalla en tiempo real.</p>
+    </div>
+
+    <!-- SLIDE 5: Puzzle prismático -->
+    <div class="slide" data-bg="radial-gradient(ellipse at 50% 40%, #1f0050 0%, #06060f 70%)" id="slide-puzzle">
+      <canvas id="puzzle-canvas" style="position:absolute;inset:0;width:100%;height:100%;cursor:none;"></canvas>
+      <p id="puzzle-hint" style="position:absolute;bottom:18px;left:0;right:200px;text-align:center;font-size:12px;color:rgba(255,255,255,0.3);pointer-events:none;">☝️ Apuntá a una pieza — el láser la agarra automáticamente</p>
+      <p id="puzzle-win"  style="position:absolute;top:40%;left:40%;transform:translate(-50%,-50%);font-size:24px;font-weight:700;color:#ffd600;text-shadow:0 0 20px #ffd600;display:none;pointer-events:none;text-align:center;">✦ ¡Completado! ✦<br><span style="font-size:13px;color:rgba(255,255,255,0.5);">lhyra.xyz</span></p>
+      <!-- Kanban panel: right side -->
+      <div id="kanban-panel" style="position:absolute;right:0;top:0;bottom:0;width:190px;background:rgba(6,6,15,0.85);border-left:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:8px;padding:12px 10px;z-index:10;overflow:hidden;">
+        <div style="font-size:10px;color:rgba(0,229,255,0.6);font-weight:700;letter-spacing:0.1em;text-align:center;margin-bottom:2px;">☝️ MOVÉ ESTAS TARJETAS</div>
+        <div class="kcard" data-id="10" style="left:5%;top:12%;background:rgba(0,229,255,0.07);border-color:#00e5ff;position:relative;">💡 Idea<br><small>Arrastrá con el puntero</small></div>
+        <div class="kcard" data-id="11" style="left:5%;top:28%;background:rgba(255,214,0,0.07);border-color:#ffd600;position:relative;">📌 Tarea<br><small>Mantené el dedo quieto</small></div>
+        <div class="kcard" data-id="12" style="left:5%;top:44%;background:rgba(124,58,237,0.1);border-color:#7c3aed;position:relative;">🚀 Proyecto<br><small>Soltá moviéndola</small></div>
+        <div class="kcard" data-id="13" style="left:5%;top:60%;background:rgba(68,255,136,0.07);border-color:#44ff88;position:relative;">✅ Listo<br><small>Sin tocar nada</small></div>
+      </div>
+    </div>
+
+    <!-- SLIDE 6: CTA HANDS + lhyra -->
+    <div class="slide" data-bg="radial-gradient(ellipse at 50% 50%, #2d0a5a 0%, #06060f 70%)">
+      <div style="margin-bottom:12px;">
+        <svg width="90" height="50" viewBox="0 0 130 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="gl2"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <linearGradient id="arc2" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#ffd600"/><stop offset="50%" stop-color="#ffffff"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient>
+          </defs>
+          <g filter="url(#gl2)"><rect x="4" y="30" width="28" height="18" rx="6" fill="#ffd600"/><rect x="28" y="12" width="16" height="6" rx="3" fill="#ffd600"/><rect x="28" y="20" width="18" height="6" rx="3" fill="#ffd600"/><rect x="28" y="28" width="17" height="6" rx="3" fill="#ffd600"/><rect x="28" y="36" width="14" height="6" rx="3" fill="#ffd600"/><rect x="16" y="20" width="6" height="14" rx="3" fill="#ffd600" transform="rotate(-20 16 20)"/></g>
+          <g filter="url(#gl2)" transform="translate(130,0) scale(-1,1)"><rect x="4" y="30" width="28" height="18" rx="6" fill="#00e5ff"/><rect x="28" y="12" width="16" height="6" rx="3" fill="#00e5ff"/><rect x="28" y="20" width="18" height="6" rx="3" fill="#00e5ff"/><rect x="28" y="28" width="17" height="6" rx="3" fill="#00e5ff"/><rect x="28" y="36" width="14" height="6" rx="3" fill="#00e5ff"/><rect x="16" y="20" width="6" height="14" rx="3" fill="#00e5ff" transform="rotate(-20 16 20)"/></g>
+          <path d="M 48 52 Q 65 8 82 52" stroke="url(#arc2)" stroke-width="3.5" fill="none" stroke-linecap="round" filter="url(#gl2)"/>
+        </svg>
+      </div>
+      <h1 style="font-size:36px;color:#ffd600;text-shadow:0 0 20px rgba(255,214,0,0.35);margin-bottom:10px;">Prueba HANDS y Lhyra</h1>
+      <p style="font-size:16px;color:white;font-weight:500;margin-bottom:6px;">Creá tus presentaciones con <strong style="color:#ffd600">Lhyra</strong></p>
+      <p style="font-size:16px;color:white;font-weight:500;margin-bottom:20px;">Controlalas con tus manos en cualquier plataforma con <strong style="color:#00e5ff">HANDS</strong></p>
+      <img id="main-qr" src="" style="border-radius:12px;border:2px solid rgba(255,255,255,0.25);width:150px;height:150px;" alt="QR" />
+      <p style="margin-top:14px;font-size:12px;color:white;letter-spacing:0.1em;font-weight:500;">✦ HANDS · by Folco Eloy</p>
+    </div>
+
+  </div>
+</div>
+
+<!-- HUD inferior -->
+<div id="hud">
+  <div id="gesture-label">
+    <div id="dot"></div>
+    <span id="gesture-text">Iniciando cámara…</span>
+  </div>
+  <div id="slide-dots"></div>
+  <div id="hud-right">
+    <span id="counter">1 / 6</span>
+    <button class="hud-btn" onmousedown="event.preventDefault()" onclick="clearDrawing()">🗑 Borrar</button>
+    <button id="zoom-btn" class="hud-btn" onmousedown="event.preventDefault()" onclick="toggleZoom()" title="Activar/desactivar zoom con mano izquierda">🔍 Zoom: OFF</button>
+    <button id="mode-btn" class="hud-btn" onmousedown="event.preventDefault()" onclick="toggleCompanionMode()">🔗 Ext.</button>
+    <div id="qr-input-wrap">
+      <input id="qr-url-input" type="text" placeholder="🔗 URL del QR…" onkeydown="if(event.key==='Enter')applyQrUrl()" />
+      <button class="hud-btn qr-apply-btn" id="qr-apply-btn" onmousedown="event.preventDefault()" onclick="applyQrUrl()">QR ✓</button>
+    </div>
+    <div id="brand-hud">
+      <span class="brand-by">by</span>
+      <span class="brand-name">FOLCO ELOY</span>
+    </div>
+  </div>
+</div>
+
+<!-- MediaPipe Hands (carga desde CDN, no requiere instalación) -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script>
+// ════════════════════════════════════════════════════
+//  ACCESO POR CONTRASEÑA (funciona local y en hosting)
+// ════════════════════════════════════════════════════
+(function() {
+  const _T = {
+    'mendoza2025':  1779667140000,   // expira 24/05/2026
+    'handstester1': 9999999999999,
+    'demoaccess':   9999999999999,
+  };
+
+  // 1. Intentar por URL (?t=token) — útil si está hosteado
+  const urlToken = new URLSearchParams(window.location.search).get('t') || '';
+  if (urlToken && _T[urlToken] && Date.now() < _T[urlToken]) { setTimeout(() => { if (typeof start==='function') start(); }, 100); return; } // acceso OK
+
+  // 2. Intentar por sessionStorage — para no pedir contraseña en cada recarga
+  const saved = sessionStorage.getItem('hands_token');
+  if (saved && _T[saved] && Date.now() < _T[saved]) { setTimeout(() => { if (typeof start==='function') start(); }, 100); return; } // acceso OK
+
+  // 3. Mostrar pantalla de contraseña
+  const wall = document.getElementById('token-wall');
+  wall.classList.add('show');
+  wall.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:16px;max-width:340px;">
+      <div style="font-size:48px;">🖐️</div>
+      <h1 style="font-size:24px;color:#00f5ff;font-weight:700;">HANDS</h1>
+      <p style="font-size:14px;color:rgba(255,255,255,0.5);text-align:center;line-height:1.6;">
+        Ingresá tu contraseña de acceso
+      </p>
+      <input id="token-input" type="password" placeholder="contraseña…"
+        style="width:100%;padding:12px 16px;background:rgba(255,255,255,0.06);border:1.5px solid rgba(0,245,255,0.3);border-radius:10px;color:white;font-size:16px;outline:none;text-align:center;letter-spacing:2px;" />
+      <button id="token-btn"
+        style="width:100%;padding:12px;background:rgba(0,245,255,0.15);border:1.5px solid rgba(0,245,255,0.4);border-radius:10px;color:#00f5ff;font-size:15px;font-weight:700;cursor:pointer;">
+        Ingresar →
+      </button>
+      <div id="token-error" style="font-size:13px;color:#ff4444;min-height:18px;"></div>
+      <small style="font-size:10px;color:rgba(255,255,255,0.15);margin-top:8px;">✦ HANDS · by Folco Eloy</small>
+    </div>
+  `;
+
+  function tryAccess() {
+    const val = document.getElementById('token-input').value.trim();
+    if (_T[val] && Date.now() < _T[val]) {
+      sessionStorage.setItem('hands_token', val);
+      wall.classList.remove('show');
+      // Llamar start() desde aquí garantiza gesto de usuario → cámara siempre arranca
+      if (typeof start === 'function' && !window._cameraStarted) start();
+    } else {
+      document.getElementById('token-error').textContent = 'Contraseña incorrecta o expirada.';
+      document.getElementById('token-input').value = '';
+      document.getElementById('token-input').focus();
+    }
+  }
+
+  // Esperar a que el DOM esté listo para agregar listeners
+  setTimeout(() => {
+    document.getElementById('token-btn').addEventListener('click', tryAccess);
+    document.getElementById('token-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') tryAccess();
+    });
+    document.getElementById('token-input').focus();
+  }, 50);
+
+  // NO throw — dejamos que el script termine de cargar para que start() se ejecute.
+  // La cámara arranca en segundo plano. El token-wall bloquea la UI visualmente.
+})();
+
+// ════════════════════════════════════════════════════
+//  MODO COMPANION (Google Slides / Canva)
+// ════════════════════════════════════════════════════
+let companionMode = false;
+const _bc = new BroadcastChannel('hands-remote-v1');
+const companionPanel  = document.getElementById('companion-panel');
+const companionStatus = document.getElementById('companion-status');
+const modeBtn         = document.getElementById('mode-btn');
+
+// Escuchar pings de la pestaña remota
+_bc.onmessage = function(e) {
+  if (e.data === 'ping') {
+    companionStatus.textContent = '🟢 Conectado a la presentación';
+    companionStatus.classList.add('connected');
+  }
+};
+
+// Enviar comando de navegación a la otra pestaña
+function companionNavigate(dir) {
+  _bc.postMessage(dir);         // 'next' o 'prev'
+  _bc.postMessage('ping-ack');  // confirmar vida
+  setLabel(dir === 'next' ? '▶  Siguiente slide →' : '◀  Slide anterior');
+}
+
+function toggleZoom() {
+  const isOn = ZOOM_CONFIG.zoom === 'on';
+  ZOOM_CONFIG.zoom = isOn ? 'off' : 'on';
+  const btn = document.getElementById('zoom-btn');
+  if (ZOOM_CONFIG.zoom === 'on') {
+    btn.textContent = '🔍 Zoom: ON';
+    btn.classList.add('zoom-on');
+    toast('🔍 Zoom activado — usá la mano izquierda');
+  } else {
+    btn.textContent = '🔍 Zoom: OFF';
+    btn.classList.remove('zoom-on');
+    // Reset zoom state
+    if (pinchActive) { pinchActive = false; zoomRing.classList.remove('show'); resetZoom(); }
+    toast('🔍 Zoom desactivado');
+  }
+}
+
+// ════════════════════════════════════════════════════
+//  MICROLEARNING OVERLAY
+// ════════════════════════════════════════════════════
+(function() {
+  if (sessionStorage.getItem('micro_seen')) return;
+  const overlay = document.getElementById('micro-overlay');
+  const bar     = document.getElementById('micro-bar');
+  const btn     = document.getElementById('micro-close-btn');
+  if (!overlay) return;
+  setTimeout(() => {
+    overlay.style.display = 'flex';
+    // Progress bar animates but overlay stays open
+    let pct = 0;
+    const iv = setInterval(() => {
+      pct += 100 / 60;
+      if (bar) bar.style.width = Math.min(pct, 100) + '%';
+      if (pct >= 100) clearInterval(iv);
+    }, 100);
+    function closeMicro() {
+      sessionStorage.setItem('micro_seen', '1');
+      overlay.style.display = 'none';
+    }
+    if (btn) btn.addEventListener('click', closeMicro);
+  }, 900);
+})();
+
+// ════════════════════════════════════════════════════
+//  CÁMARA MOVIBLE Y REDIMENSIONABLE CON MOUSE
+// ════════════════════════════════════════════════════
+(function() {
+  const wrap   = document.getElementById('cam-wrap');
+  const handle = document.getElementById('cam-resize');
+  if (!wrap || !handle) return;
+
+  // ── Drag ─────────────────────────────────────────
+  let dragOn = false, dx = 0, dy = 0;
+  wrap.addEventListener('mousedown', e => {
+    if (e.target === handle) return; // let resize handle it
+    dragOn = true;
+    dx = e.clientX - wrap.getBoundingClientRect().left;
+    dy = e.clientY - wrap.getBoundingClientRect().top;
+    wrap.classList.add('dragging');
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragOn) return;
+    const stage = document.getElementById('stage');
+    const sb = stage.getBoundingClientRect();
+    let nx = e.clientX - sb.left - dx;
+    let ny = e.clientY - sb.top  - dy;
+    nx = Math.max(0, Math.min(sb.width  - wrap.offsetWidth,  nx));
+    ny = Math.max(0, Math.min(sb.height - wrap.offsetHeight, ny));
+    wrap.style.right  = 'auto';
+    wrap.style.bottom = 'auto';
+    wrap.style.left   = nx + 'px';
+    wrap.style.top    = ny + 'px';
+  });
+  document.addEventListener('mouseup', () => { dragOn = false; wrap.classList.remove('dragging'); });
+
+  // ── Resize ───────────────────────────────────────
+  let resizing = false, rStartX = 0, rStartY = 0, rW0 = 0, rH0 = 0;
+  handle.addEventListener('mousedown', e => {
+    resizing = true;
+    rStartX  = e.clientX; rStartY = e.clientY;
+    rW0 = wrap.offsetWidth; rH0 = wrap.offsetHeight;
+    e.preventDefault(); e.stopPropagation();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!resizing) return;
+    const ratio = 4 / 3;
+    let nw = Math.max(120, rW0 + (e.clientX - rStartX));
+    let nh = nw / ratio;
+    wrap.style.width  = nw + 'px';
+    wrap.style.height = nh + 'px';
+    resize(); // update hand-canvas dimensions
+  });
+  document.addEventListener('mouseup', () => { resizing = false; });
+
+  // ── Touch drag (mobile) ───────────────────────────
+  wrap.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    dragOn = true;
+    dx = e.touches[0].clientX - wrap.getBoundingClientRect().left;
+    dy = e.touches[0].clientY - wrap.getBoundingClientRect().top;
+    e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', e => {
+    if (!dragOn || e.touches.length !== 1) return;
+    const stage = document.getElementById('stage');
+    const sb = stage.getBoundingClientRect();
+    let nx = e.touches[0].clientX - sb.left - dx;
+    let ny = e.touches[0].clientY - sb.top  - dy;
+    nx = Math.max(0, Math.min(sb.width  - wrap.offsetWidth,  nx));
+    ny = Math.max(0, Math.min(sb.height - wrap.offsetHeight, ny));
+    wrap.style.right  = 'auto'; wrap.style.bottom = 'auto';
+    wrap.style.left   = nx + 'px'; wrap.style.top = ny + 'px';
+    e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', () => { dragOn = false; });
+})();
+
+function toggleCompanionMode() {
+  companionMode = !companionMode;
+  if (companionMode) {
+    companionPanel.classList.add('active');
+    modeBtn.classList.add('companion-on');
+    modeBtn.textContent = '✕ Interno';
+    // Construir bookmarklet href aquí (no puede estar inline por CSP)
+    const bm = document.getElementById('bookmarklet-link');
+    bm.href = "javascript:(function(){var b=new BroadcastChannel('hands-remote-v1');b.onmessage=function(e){if(e.data==='next')document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,keyCode:39}));if(e.data==='prev')document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,keyCode:37}));if(e.data==='ping-ack')b.postMessage('ping')};b.postMessage('ping');document.title='\\u{1F7E2} HANDS conectado';})();";
+    // QR con link de contacto
+    document.getElementById('qr-img').src = 'https://api.qrserver.com/v1/create-qr-code/?size=120x120&color=00f5ff&bgcolor=050510&data=https://wa.me/5491100000000?text=Vi+HANDS+en+la+presentacion';
+    setLabel('🔗  Modo externo — controlando Google Slides / Canva');
+  } else {
+    companionPanel.classList.remove('active');
+    modeBtn.classList.remove('companion-on');
+    modeBtn.textContent = '🔗 Ext.';
+    setLabel('✋  Modo interno — slides propias');
+  }
+}
+
+// ════════════════════════════════════════════════════
+//  SLIDES
+// ════════════════════════════════════════════════════
+const slideEls   = Array.from(document.querySelectorAll('.slide'));
+const slidePanel = document.getElementById('slide-panel');
+const total      = slideEls.length;
+let current      = 0;
+let animating    = false;
+
+// Crear dots de navegación
+const dotsWrap = document.getElementById('slide-dots');
+slideEls.forEach((_, i) => {
+  const d = document.createElement('div');
+  d.className = 'sdot' + (i === 0 ? ' on' : '');
+  dotsWrap.appendChild(d);
+});
+
+// Aplicar fondo inicial
+slidePanel.style.background = slideEls[0].dataset.bg;
+
+function goToSlide(n) {
+  n = Math.max(0, Math.min(total - 1, n));
+  if (n === current || animating) return;
+  // Init puzzle when entering slide 5 (index 4)
+  if (n === 4 && !puzzleInited) setTimeout(initPuzzle, 400);
+  animating = true;
+  clearDrawing();
+
+  const fromEl = slideEls[current];
+  const toEl   = slideEls[n];
+  const goingRight = n > current;
+
+  fromEl.classList.remove('active');
+  fromEl.classList.add('exit');
+  resetZoom();
+
+  toEl.style.transform = goingRight ? 'translateX(50px)' : 'translateX(-50px)';
+  toEl.classList.add('active');
+  slidePanel.style.background = toEl.dataset.bg;
+
+  setTimeout(() => {
+    fromEl.classList.remove('exit');
+    current = n;
+    animating = false;
+    document.querySelectorAll('.sdot').forEach((d, i) => d.classList.toggle('on', i === n));
+    document.getElementById('counter').textContent = `${n + 1} / ${total}`;
+    updateCardCache();
+  }, 360);
+}
+
+// ════════════════════════════════════════════════════
+//  CANVASES
+// ════════════════════════════════════════════════════
+const video      = document.getElementById('video');
+const handCanvas = document.getElementById('hand-canvas');
+const hctx       = handCanvas.getContext('2d');
+const laserCanvas= document.getElementById('laser-canvas');
+const lctx       = laserCanvas.getContext('2d');
+const drawCanvas = document.getElementById('draw-canvas');
+const dctx       = drawCanvas.getContext('2d');
+
+// Color palette
+let drawColor = '#ff3333';
+let drawMode  = false;   // true = ✌️ dibujando
+let lastDrawX = null;
+let lastDrawY = null;
+
+document.querySelectorAll('.color-btn').forEach(btn => {
+  btn.addEventListener('mousedown', e => e.preventDefault());
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    drawColor = btn.dataset.color;
+  });
+});
+
+function clearDrawing() {
+  dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+  setLabel('🗑  Marcas borradas');
+  setTimeout(() => setLabel('✋  Mano detectada — deslizá para cambiar slide'), 1000);
+}
+
+// Dimensiones del panel cacheadas
+let panelW = 0, panelH = 0;
+
+function resize() {
+  const wrap  = document.getElementById('cam-wrap');
+  const p     = document.getElementById('slide-panel');
+  panelW = p.offsetWidth;
+  panelH = p.offsetHeight;
+  handCanvas.width  = wrap.offsetWidth;
+  handCanvas.height = wrap.offsetHeight;
+  laserCanvas.width  = panelW;
+  laserCanvas.height = panelH;
+  if (drawCanvas.width !== panelW || drawCanvas.height !== panelH) {
+    drawCanvas.width  = panelW;
+    drawCanvas.height = panelH;
+  }
+  updateCardCache();
+}
+window.addEventListener('resize', resize);
+
+// ════════════════════════════════════════════════════
+//  ESTADO DE GESTOS
+// ════════════════════════════════════════════════════
+const BONES = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [0,9],[9,10],[10,11],[11,12],
+  [0,13],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],
+  [5,9],[9,13],[13,17]
+];
+
+// Navegación: 4 dedos arriba + deslizamiento
+let swipe4Hist  = [];   // historial de X de la muñeca cuando 4 dedos están arriba
+let lastSlide   = 0;    // cooldown entre cambios
+const SWIPE4_CD = 900;  // ms de cooldown
+const SWIPE4_TH = 0.14; // umbral de desplazamiento (0 a 1 en coordenadas normalizadas)
+let ptrActive    = false;
+let ptrX         = 0;
+let ptrY         = 0;
+let ptrSmoothedX = 0;   // suavizado exponencial
+let ptrSmoothedY = 0;
+const PTR_SMOOTH = 0.55; // 0 = máximo suavizado, 1 = sin suavizado
+let handWasShown = false;
+let noHandFrames = 0;
+const GRACE_FRAMES = 8;
+let navZone = null;
+// ════════════════════════════════════════════════════
+//  ZOOM — para activar/desactivar cambiar a: zoom: "on"
+// ════════════════════════════════════════════════════
+const ZOOM_CONFIG = { zoom: "off" };  // ← cambiá "off" por "on" para activar
+
+// ════════════════════════════════════════════════════
+//  QR — introducí tu URL aquí para cambiarla en el código
+// ════════════════════════════════════════════════════
+const QR_CONFIG = { url: "https://docs.google.com/forms/d/e/1FAIpQLSfCXppHHzR6-WiTvMDNC3NL8j6Y2SfgrO61PSs4eY3sCwadAw/viewform?usp=sharing&ouid=108363786977627234937" };
+
+function buildQrSrc(url) {
+  const encoded = encodeURIComponent(url);
+  return `https://api.qrserver.com/v1/create-qr-code/?size=160x160&color=ffffff&bgcolor=06060f&data=${encoded}`;
+}
+
+function applyQrUrl() {
+  const input = document.getElementById('qr-url-input');
+  const url   = (input ? input.value.trim() : '') || QR_CONFIG.url;
+  if (!url) return;
+  QR_CONFIG.url = url;
+  const src = buildQrSrc(url);
+  const img1 = document.getElementById('main-qr');
+  const img2 = document.getElementById('main-qr-s1');
+  if (img1) img1.src = src;
+  if (img2) img2.src = src;
+  if (input) input.value = '';
+  toast('🔗 QR actualizado');
+}
+
+// Inicializar QR con la URL por defecto al arrancar
+document.addEventListener('DOMContentLoaded', () => {
+  const img = document.getElementById('main-qr');
+  if (img) img.src = buildQrSrc(QR_CONFIG.url);
+});
+
+let twoHandMode = false;   // true cuando hay 2 manos → zoom bloqueado en processHand
+
+// Drag state
+let dragCard     = null;
+let dragOffX     = 0;
+let dragOffY     = 0;
+let hoverCard    = null;
+let hoverStart   = 0;
+const GRAB_DELAY = 500;
+let cardCache    = [];   // posiciones pre-calculadas, no consultar DOM en loop
+
+function updateCardCache() {
+  const panel = document.getElementById('slide-panel');
+  if (!panel) return;
+  const pW = panel.offsetWidth;
+  const pH = panel.offsetHeight;
+  // Snapshot de posiciones — valores fijos, sin getters que llamen al DOM
+  cardCache = Array.from(document.querySelectorAll('.kcard')).map(el => ({
+    el,
+    x: parseFloat(el.style.left) / 100 * pW,
+    y: parseFloat(el.style.top)  / 100 * pH,
+    w: 160,   // ancho fijo del CSS
+    h: 72     // alto aproximado fijo
+  }));
+}
+
+// Zoom state
+let zoomScale    = 1;
+let zoomOriginX  = 0.5;
+let zoomOriginY  = 0.5;
+let pinchActive  = false;
+let pinchBaseDist= 0;
+let pinchBaseZoom= 1;
+const ZOOM_MIN   = 1;
+const ZOOM_MAX   = 3;
+const zoomRing   = document.getElementById('zoom-ring');
+
+// Toast
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1300);
+}
+
+function setLabel(text, active = true) {
+  document.getElementById('gesture-text').textContent = text;
+  document.getElementById('dot').classList.toggle('on', active);
+}
+
+function fingerUp(tip, pip) {
+  return tip.y < pip.y - 0.02;
+}
+
+function applyZoom() {
+  const panel = document.getElementById('slide-panel');
+  const activeSlide = slideEls[current];
+  // zoom desde el punto donde está la mano
+  const ox = (zoomOriginX * 100).toFixed(1) + '%';
+  const oy = (zoomOriginY * 100).toFixed(1) + '%';
+  activeSlide.style.transformOrigin = `${ox} ${oy}`;
+  activeSlide.style.transform = `scale(${zoomScale.toFixed(3)})`;
+}
+
+function resetZoom() {
+  zoomScale = 1;
+  slideEls.forEach(s => {
+    s.style.transform = '';
+    s.style.transformOrigin = '';
+  });
+  zoomRing.classList.remove('show');
+}
+
+function processHand(lms) {
+  if (!handWasShown) {
+    handWasShown = true;
+    document.getElementById('help').classList.add('hidden');
+  }
+
+  const wrist    = lms[0];
+  const thumbTip = lms[4];
+  const idxTip   = lms[8],  idxPip  = lms[6];
+  const midTip   = lms[12], midPip  = lms[10];
+  const ringTip  = lms[16], ringPip = lms[14];
+  const pinkyTip = lms[20], pinkyPip= lms[18];
+  const now      = Date.now();
+
+  // ── Detección de dedos ────────────────────────────
+  // Dedo "arriba" = punta más alta que base del dedo (MCP) con margen
+  const idxUp   = idxTip.y   < idxPip.y  - 0.02;
+  const midUp   = midTip.y   < midPip.y  - 0.02;
+  const ringUp  = ringTip.y  < ringPip.y - 0.02;
+  const pinkyUp = pinkyTip.y < pinkyPip.y- 0.02;
+
+  // ── ZOOM: pulgar e índice cerca — MÁXIMA PRIORIDAD ──
+  // No importa el estado de los otros dedos
+  const pinchDist = Math.hypot(thumbTip.x - idxTip.x, thumbTip.y - idxTip.y);
+  // Zoom activo: 3 dedos abajo + pulgar visible — sin importar la distancia exacta
+  // Zoom: índice doblaado + 3 dedos abajo — si el índice está arriba es puntero, no zoom
+  const zoomActive = false; // zoom eliminado de mano derecha — solo mano izquierda (amarilla)
+
+  if (zoomActive) {
+    const midX = 1 - (thumbTip.x + idxTip.x) / 2;
+    const midY = (thumbTip.y + idxTip.y) / 2;
+    if (!pinchActive) {
+      pinchActive  = true;
+      zoomOriginX  = midX;
+      zoomOriginY  = midY;
+    }
+    // Mapeo absoluto: 0.03 (juntos) → zoom 1x,  0.28 (abiertos) → zoom 3x
+    const dMin = 0.03, dMax = 0.28;
+    const t = Math.max(0, Math.min(1, (pinchDist - dMin) / (dMax - dMin)));
+    const targetZoom = ZOOM_MIN + t * (ZOOM_MAX - ZOOM_MIN);
+    zoomScale += 0.08 * (targetZoom - zoomScale);
+    applyZoom();
+
+    const rx = midX * panelW;
+    const ry = midY * panelH;
+    const ringSize = Math.max(30, Math.min(panelW, panelH) * 0.05 * zoomScale);
+    zoomRing.style.left   = rx + 'px';
+    zoomRing.style.top    = ry + 'px';
+    zoomRing.style.width  = ringSize + 'px';
+    zoomRing.style.height = ringSize + 'px';
+    zoomRing.classList.add('show');
+    setLabel(`🤏  Zoom ${Math.round(zoomScale * 100)}% — juntá/separá pulgar e índice`);
+    ptrActive = false;
+    swipe4Hist = [];
+    return;
+  }
+  if (pinchActive) {
+    pinchActive = false;
+    zoomRing.classList.remove('show');
+    if (zoomScale <= 1.05) resetZoom();
+  }
+
+  // ── PUNTERO: solo índice ──────────────────────────
+  if (idxUp && !midUp && !ringUp && !pinkyUp) {
+    const rawX = 1 - idxTip.x;
+    const rawY = idxTip.y;
+    ptrSmoothedX = ptrActive ? ptrSmoothedX + PTR_SMOOTH * (rawX - ptrSmoothedX) : rawX;
+    ptrSmoothedY = ptrActive ? ptrSmoothedY + PTR_SMOOTH * (rawY - ptrSmoothedY) : rawY;
+    ptrActive = true;
+    if (drawMode) { drawMode = false; lastDrawX = null; lastDrawY = null; }
+    ptrX = ptrSmoothedX;
+    ptrY = ptrSmoothedY;
+    swipe4Hist = [];
+    if (current !== 5) setLabel('☝️  Puntero activo');
+    return;
+  }
+
+  // ── DIBUJO: índice + medio ────────────────────────
+  if (idxUp && midUp && !ringUp && !pinkyUp) {
+    const rawX = 1 - idxTip.x;
+    const rawY = idxTip.y;
+    ptrSmoothedX = ptrActive ? ptrSmoothedX + PTR_SMOOTH * (rawX - ptrSmoothedX) : rawX;
+    ptrSmoothedY = ptrActive ? ptrSmoothedY + PTR_SMOOTH * (rawY - ptrSmoothedY) : rawY;
+    ptrActive = true;
+    drawMode  = true;
+    ptrX = ptrSmoothedX;
+    ptrY = ptrSmoothedY;
+    swipe4Hist = [];
+
+    const cx = ptrX * drawCanvas.width;
+    const cy = ptrY * drawCanvas.height;
+    if (lastDrawX !== null) {
+      dctx.beginPath();
+      dctx.moveTo(lastDrawX, lastDrawY);
+      dctx.lineTo(cx, cy);
+      dctx.strokeStyle = drawColor;
+      dctx.lineWidth   = 4;
+      dctx.lineCap = dctx.lineJoin = 'round';
+      dctx.shadowColor = drawColor;
+      dctx.shadowBlur  = 8;
+      dctx.stroke();
+      dctx.shadowBlur  = 0;
+    }
+    lastDrawX = cx; lastDrawY = cy;
+    setLabel('✌️  Dibujando — elegí color en el panel');
+    return;
+  }
+
+  // ── SWIPE: 4 dedos arriba — ÚLTIMA PRIORIDAD ─────
+  // Los 4 dedos deben estar CLARAMENTE arriba para diferenciarlo del puntero/dibujo
+  const all4 = idxUp && midUp && ringUp && pinkyUp;
+  if (all4) {
+    ptrActive = false;
+    drawMode  = false; lastDrawX = null; lastDrawY = null;
+    swipe4Hist.push(wrist.x);
+    if (swipe4Hist.length > 8) swipe4Hist.shift();
+
+    if (swipe4Hist.length >= 4 && now - lastSlide > SWIPE4_CD) {
+      const delta = swipe4Hist.at(-1) - swipe4Hist[0];
+      if (Math.abs(delta) > 0.08) {
+        if (companionMode) {
+          // Modo externo → controlar Google Slides / Canva via BroadcastChannel
+          companionNavigate(delta > 0 ? 'prev' : 'next');
+        } else {
+          // Modo interno → slides propias
+          if (delta > 0) goToSlide(current - 1);
+          else           goToSlide(current + 1);
+        }
+        lastSlide  = now;
+        swipe4Hist = [];
+        return;
+      }
+    }
+    setLabel('🖐️  Deslizá izq/der para cambiar slide');
+    return;
+  }
+
+  // ── NEUTRAL ───────────────────────────────────────
+  ptrActive = false;
+  drawMode  = false; lastDrawX = null; lastDrawY = null;
+  swipe4Hist = [];
+  setLabel('✋  Mano detectada');
+}
+
+// ════════════════════════════════════════════════════
+//  DIBUJO
+// ════════════════════════════════════════════════════
+function drawHand(lms) {
+  const W = handCanvas.width;
+  const H = handCanvas.height;
+  hctx.clearRect(0, 0, W, H);
+
+  // Bones
+  hctx.shadowColor  = '#00e5ff';
+  hctx.shadowBlur   = 12;
+  hctx.strokeStyle  = 'rgba(0,229,255,0.6)';
+  hctx.lineWidth    = 1.5;
+
+  BONES.forEach(([a, b]) => {
+    hctx.beginPath();
+    hctx.moveTo(lms[a].x * W, lms[a].y * H);
+    hctx.lineTo(lms[b].x * W, lms[b].y * H);
+    hctx.stroke();
+  });
+
+  // Joints
+  lms.forEach((lm, i) => {
+    const isTip = [4, 8, 12, 16, 20].includes(i);
+    hctx.beginPath();
+    hctx.arc(lm.x * W, lm.y * H, isTip ? 5 : 3, 0, Math.PI * 2);
+    hctx.fillStyle   = isTip ? '#00e5ff' : 'rgba(0,229,255,0.45)';
+    hctx.shadowBlur  = isTip ? 22 : 6;
+    hctx.shadowColor = '#00e5ff';
+    hctx.fill();
+  });
+
+  // Anillo especial en el índice cuando está activo el puntero
+  if (ptrActive) {
+    const tip = lms[8];
+    hctx.beginPath();
+    hctx.arc(tip.x * W, tip.y * H, 14, 0, Math.PI * 2);
+    hctx.strokeStyle  = '#ff3333';
+    hctx.shadowColor  = '#ff3333';
+    hctx.shadowBlur   = 20;
+    hctx.lineWidth    = 2;
+    hctx.stroke();
+  }
+
+  hctx.shadowBlur = 0;
+}
+
+function drawLaser() {
+  const W = laserCanvas.width;
+  const H = laserCanvas.height;
+  lctx.clearRect(0, 0, W, H);
+  if (!ptrActive) return;
+
+  const x = ptrX * W;
+  const y = ptrY * H;
+  const color = drawMode ? drawColor : '#ff3333';
+  const glowColor = drawMode ? drawColor : '#ff2020';
+
+  // Halo exterior
+  lctx.beginPath();
+  lctx.arc(x, y, drawMode ? 14 : 18, 0, Math.PI * 2);
+  lctx.fillStyle = drawMode
+    ? hexToRgba(drawColor, 0.18)
+    : 'rgba(255,40,40,0.12)';
+  lctx.fill();
+
+  // Punto principal
+  lctx.beginPath();
+  lctx.arc(x, y, drawMode ? 9 : 7, 0, Math.PI * 2);
+  lctx.fillStyle   = hexToRgba(color, 0.9);
+  lctx.shadowBlur  = 28;
+  lctx.shadowColor = glowColor;
+  lctx.fill();
+
+  // Centro blanco
+  lctx.beginPath();
+  lctx.arc(x, y, 2.5, 0, Math.PI * 2);
+  lctx.fillStyle  = 'white';
+  lctx.shadowBlur = 0;
+  lctx.fill();
+
+  // Icono de lápiz cuando está en modo dibujo
+  if (drawMode) {
+    lctx.font = '14px system-ui';
+    lctx.fillStyle = 'white';
+    lctx.fillText('✏', x + 12, y - 12);
+  }
+}
+
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// ── Zoom exclusivo mano izquierda ─────────────────────────────────────────
+function processZoomHand(lms) {
+  if (ZOOM_CONFIG.zoom !== "on") return;  // zoom desactivado
+  if (!handWasShown) { handWasShown = true; document.getElementById('help').classList.add('hidden'); }
+  const thumbTip  = lms[4], idxTip = lms[8];
+  const pinchDist = Math.hypot(thumbTip.x - idxTip.x, thumbTip.y - idxTip.y);
+  const midX = 1 - (thumbTip.x + idxTip.x) / 2;
+  const midY = (thumbTip.y + idxTip.y) / 2;
+  if (!pinchActive) { pinchActive = true; zoomOriginX = midX; zoomOriginY = midY; }
+  const t = Math.max(0, Math.min(1, (pinchDist - 0.03) / 0.25));
+  const targetZoom = ZOOM_MIN + t * (ZOOM_MAX - ZOOM_MIN);
+  zoomScale += 0.08 * (targetZoom - zoomScale);
+  applyZoom();
+  const ringSize = Math.max(30, Math.min(panelW, panelH) * 0.05 * zoomScale);
+  zoomRing.style.left = (midX * panelW) + 'px';
+  zoomRing.style.top  = (midY * panelH) + 'px';
+  zoomRing.style.width = zoomRing.style.height = ringSize + 'px';
+  zoomRing.classList.add('show');
+  setLabel('\uD83E\uDD0F  Zoom ' + Math.round(zoomScale * 100) + '%  \u00B7  mano izquierda');
+}
+
+// ── Dibuja mano sin limpiar canvas (para 2 manos) con color opcional ──────
+function drawHandColored(lms, color) {
+  const W = handCanvas.width, H = handCanvas.height;
+  const col = color || '#00e5ff';
+  const faint = col === '#ffd600' ? 'rgba(255,214,0,0.4)' : 'rgba(0,229,255,0.45)';
+  const bone  = col === '#ffd600' ? 'rgba(255,214,0,0.7)' : 'rgba(0,229,255,0.6)';
+  hctx.shadowColor = col; hctx.shadowBlur = 12;
+  hctx.strokeStyle = bone; hctx.lineWidth = 1.5;
+  BONES.forEach(([a,b]) => { hctx.beginPath(); hctx.moveTo(lms[a].x*W,lms[a].y*H); hctx.lineTo(lms[b].x*W,lms[b].y*H); hctx.stroke(); });
+  lms.forEach((lm,i) => {
+    const tip = [4,8,12,16,20].includes(i);
+    hctx.beginPath(); hctx.arc(lm.x*W,lm.y*H,tip?5:3,0,Math.PI*2);
+    hctx.fillStyle = tip ? col : faint; hctx.shadowBlur = tip?22:6; hctx.fill();
+  });
+  if (ptrActive && col !== '#ffd600') {
+    hctx.beginPath(); hctx.arc(lms[8].x*W,lms[8].y*H,14,0,Math.PI*2);
+    hctx.strokeStyle='#ff3333'; hctx.shadowColor='#ff3333'; hctx.shadowBlur=20; hctx.lineWidth=2; hctx.stroke();
+  }
+  hctx.shadowBlur = 0;
+}
+
+// ════════════════════════════════════════════════════
+//  MEDIAPIPE
+// ════════════════════════════════════════════════════
+const hands = new Hands({
+  locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+});
+
+hands.setOptions({
+  maxNumHands: 2,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.4,
+  minTrackingConfidence: 0.3
+});
+
+let readyForNext = true;
+let lastSendTime = 0;
+
+hands.onResults(results => {
+  const allLms  = results.multiHandLandmarks || [];
+  const allHand = results.multiHandedness    || [];
+
+  if (allLms.length === 1) {
+    // ── ORIGINAL EXACTO: 1 mano ───────────────────────────────────────────
+    noHandFrames = 0;
+    twoHandMode = false;
+    const lms = allLms[0];
+    processHand(lms);
+    drawHand(lms);
+
+  } else if (allLms.length >= 2) {
+    // ── 2 MANOS: separar por handedness ──────────────────────────────────
+    // Espejo selfie: MediaPipe 'Left' = mano DERECHA del orador
+    //                MediaPipe 'Right' = mano IZQUIERDA del orador
+    noHandFrames = 0;
+    twoHandMode = true;
+    let rIdx = 0, lIdx = 1;
+    if (allHand.length >= 2 && allHand[0] && allHand[1]) {
+      if (allHand[0].label === 'Right') { lIdx = 0; rIdx = 1; }
+    }
+    hctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+    processHand(allLms[rIdx]);          // zoom ya bloqueado por twoHandMode
+    drawHandColored(allLms[rIdx], '#00e5ff');  // cyan = mano derecha
+    processZoomHand(allLms[lIdx]);
+    drawHandColored(allLms[lIdx], '#ffd600');  // amarillo = mano izquierda
+
+  } else {
+    // ── SIN MANOS ────────────────────────────────────────────────────────
+    twoHandMode = false;
+    noHandFrames++;
+    if (noHandFrames >= GRACE_FRAMES) {
+      ptrActive = false; drawMode = false; lastDrawX = null; lastDrawY = null;
+      navZone = null; swipe4Hist = [];
+      if (pinchActive) { pinchActive = false; zoomRing.classList.remove('show'); if (zoomScale <= 1.05) resetZoom(); }
+      hctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+      if (!handWasShown) setLabel('\uD83E\uDD1A  Mostr\u00E1 tu mano a la c\u00E1mara', false);
+      else               setLabel('\uD83E\uDD1A  Buscando mano\u2026', false);
+    }
+  }
+
+  drawLaser();
+  readyForNext = true;
+});
+
+function loop() {
+  const now = Date.now();
+  // Si onResults no respondió en 300ms, liberamos el gate
+  if (!readyForNext && now - lastSendTime > 300) {
+    readyForNext = true;
+  }
+  if (readyForNext && video.readyState >= 2) {
+    readyForNext = false;
+    lastSendTime = now;
+    hands.send({ image: video });
+  }
+  requestAnimationFrame(loop);
+}
+
+// ════════════════════════════════════════════════════
+//  CÁMARA
+// ════════════════════════════════════════════════════
+async function start() {
+  if (window._cameraStarted) return;
+  window._cameraStarted = true;
+  try {
+    setLabel('📷  Iniciando cámara…', false);
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480, facingMode: 'user' },
+      audio: false
+    });
+    video.srcObject = stream;
+    await new Promise(r => { video.onloadedmetadata = r; });
+    video.play();
+    resize();
+    updateCardCache();
+    setLabel('🤚  Mostrá tu mano a la cámara', false);
+    loop();
+    if (current === 4 && !puzzleInited) initPuzzle();
+    // Init QR con URL por defecto
+    const defaultSrc = buildQrSrc(QR_CONFIG.url);
+    const mainQr = document.getElementById('main-qr');
+    const mainQrS1 = document.getElementById('main-qr-s1');
+    if (mainQr)   mainQr.src   = defaultSrc;
+    if (mainQrS1) mainQrS1.src = defaultSrc;
+  } catch (err) {
+    setLabel('⚠  ' + (err.message.includes('Permission') ? 'Permitir acceso a la cámara en el navegador' : err.message), false);
+  }
+}
+
+// start() se llama desde tryAccess() para garantizar gesto del usuario
+// (excepto si ya tiene sesión válida — ver bloque token)
+
+// ── Flechas del teclado como fallback ─────────────
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown')  goToSlide(current + 1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')    goToSlide(current - 1);
+});
+
+// ════════════════════════════════════════════════════
+//  PUZZLE — slide 5 (índice 4)
+// ════════════════════════════════════════════════════
+const PUZZLE_COLS = 5;
+const PUZZLE_ROWS = 3;
+const PUZZLE_N    = PUZZLE_COLS * PUZZLE_ROWS; // 15 piezas
+
+let puzzleCanvas, puzzleCtx;
+let pieces = [];       // {col, row, x, y, targetX, targetY, w, h, solved}
+let activePiece = null;
+let puzzleSolved = false;
+let puzzleInited = false;
+
+function drawPrismImage(ctx, w, h) {
+  // Fondo negro
+  ctx.fillStyle = '#06060f';
+  ctx.fillRect(0, 0, w, h);
+
+  // Triángulo / prisma centrado
+  const cx = w / 2, cy = h / 2;
+  const tw = w * 0.22, th = h * 0.55;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - th / 2);
+  ctx.lineTo(cx - tw, cy + th / 2);
+  ctx.lineTo(cx + tw, cy + th / 2);
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fill();
+
+  // Rayo de entrada (blanco)
+  ctx.beginPath();
+  ctx.moveTo(0, cy);
+  ctx.lineTo(cx - tw * 0.55, cy + th * 0.08);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Espectro de salida (7 rayos)
+  const spectrum = ['#ff0000','#ff7700','#ffd600','#44ff44','#00aaff','#4400ff','#8800cc'];
+  const exitX = cx + tw;
+  const exitY = cy + th / 2 - 4;
+  const spread = h * 0.55;
+  spectrum.forEach((color, i) => {
+    const angle = -0.32 + (i / (spectrum.length - 1)) * 0.64;
+    ctx.beginPath();
+    ctx.moveTo(exitX, exitY);
+    ctx.lineTo(w, exitY + Math.sin(angle) * spread);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.85;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  });
+
+  // Label
+  ctx.font = 'bold 13px Inter, system-ui';
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.textAlign = 'center';
+  ctx.fillText('✦ HANDS', cx, h - 10);
+}
+
+function initPuzzle() {
+  puzzleCanvas = document.getElementById('puzzle-canvas');
+  if (!puzzleCanvas) return;
+  const pw = puzzleCanvas.offsetWidth;
+  const ph = puzzleCanvas.offsetHeight;
+  puzzleCanvas.width  = pw;
+  puzzleCanvas.height = ph;
+  puzzleCtx = puzzleCanvas.getContext('2d');
+
+  // Offscreen para la imagen completa
+  const off = document.createElement('canvas');
+  const imgW = Math.min(pw * 0.7, 520);
+  const imgH = Math.min(ph * 0.7, 340);
+  off.width = imgW; off.height = imgH;
+  drawPrismImage(off.getContext('2d'), imgW, imgH);
+
+  const startX = (pw - imgW) / 2;
+  const startY = (ph - imgH) / 2;
+  const pw2 = imgW / PUZZLE_COLS;
+  const ph2 = imgH / PUZZLE_ROWS;
+
+  pieces = [];
+  for (let r = 0; r < PUZZLE_ROWS; r++) {
+    for (let c = 0; c < PUZZLE_COLS; c++) {
+      // Target position (solved)
+      const tx = startX + c * pw2;
+      const ty = startY + r * ph2;
+      // Scattered start position
+      const sx = Math.random() * (pw - pw2 * 1.2);
+      const sy = Math.random() * (ph - ph2 * 1.2);
+      pieces.push({ col: c, row: r, x: sx, y: sy, targetX: tx, targetY: ty, w: pw2, h: ph2, solved: false, imgOffscreen: off });
+    }
+  }
+  puzzleInited = true;
+  puzzleSolved = false;
+  document.getElementById('puzzle-win').style.display = 'none';
+  renderPuzzle();
+}
+
+function renderPuzzle() {
+  if (!puzzleCtx) return;
+  const pw = puzzleCanvas.width, ph = puzzleCanvas.height;
+  puzzleCtx.clearRect(0, 0, pw, ph);
+
+  // Ghost target grid
+  pieces.forEach(p => {
+    if (!p.solved) {
+      puzzleCtx.strokeStyle = 'rgba(255,214,0,0.12)';
+      puzzleCtx.lineWidth = 1;
+      puzzleCtx.strokeRect(p.targetX, p.targetY, p.w, p.h);
+    }
+  });
+
+  pieces.forEach(p => {
+    puzzleCtx.save();
+    puzzleCtx.beginPath();
+    puzzleCtx.rect(p.x, p.y, p.w, p.h);
+    puzzleCtx.clip();
+    puzzleCtx.drawImage(p.imgOffscreen,
+      p.col * p.w, p.row * p.h, p.w, p.h,
+      p.x, p.y, p.w, p.h);
+
+    // Border
+    if (!p.solved) {
+      const isActive = p === activePiece;
+      puzzleCtx.strokeStyle = isActive ? '#ffd600' : 'rgba(0,229,255,0.5)';
+      puzzleCtx.lineWidth = isActive ? 2.5 : 1;
+      puzzleCtx.shadowColor = isActive ? '#ffd600' : '#00e5ff';
+      puzzleCtx.shadowBlur  = isActive ? 10 : 4;
+      puzzleCtx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+    } else {
+      puzzleCtx.strokeStyle = 'rgba(255,255,255,0.15)';
+      puzzleCtx.lineWidth = 0.5;
+      puzzleCtx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+    }
+    puzzleCtx.restore();
+  });
+}
+
+// Kanban drag on puzzle slide
+let activeKard = null;
+let kardOffX = 0, kardOffY = 0;
+
+function updateKanbanDrag() {
+  if (current !== 4) return;
+  const panel = document.getElementById('slide-panel');
+  const pW = panel.offsetWidth, pH = panel.offsetHeight;
+  const ax = ptrX * pW, ay = ptrY * pH;
+  const kards2 = Array.from(document.querySelectorAll('#kanban-panel .kcard'));
+
+  if (!ptrActive) { activeKard = null; return; }
+
+  if (activeKard) {
+    activeKard.style.position = 'fixed';
+    activeKard.style.left = (ax - kardOffX) + 'px';
+    activeKard.style.top  = (ay - kardOffY) + 'px';
+    activeKard.style.zIndex = '100';
+    setLabel('✊  Moviendo tarjeta…');
+  } else {
+    for (const k of kards2) {
+      const r = k.getBoundingClientRect();
+      if (ax >= r.left && ax <= r.right && ay >= r.top && ay <= r.bottom) {
+        activeKard = k;
+        kardOffX = ax - r.left;
+        kardOffY = ay - r.top;
+        k.classList.add('grabbed');
+        break;
+      }
+    }
+  }
+}
+
+function puzzlePointerUpdate() {
+  updateKanbanDrag();
+  if (!puzzleInited || current !== 4) return;
+  const pw = puzzleCanvas.width, ph = puzzleCanvas.height;
+  const ax = ptrX * pw, ay = ptrY * ph;
+
+  if (activePiece && !activePiece.solved) {
+    // Move active piece with pointer
+    activePiece.x = ax - activePiece.w / 2;
+    activePiece.y = ay - activePiece.h / 2;
+
+    // Snap check
+    const dx = Math.abs(activePiece.x - activePiece.targetX);
+    const dy = Math.abs(activePiece.y - activePiece.targetY);
+    if (dx < activePiece.w * 0.22 && dy < activePiece.h * 0.22) {
+      activePiece.x = activePiece.targetX;
+      activePiece.y = activePiece.targetY;
+      activePiece.solved = true;
+      activePiece = null;
+      // Check win
+      if (pieces.every(p => p.solved)) {
+        puzzleSolved = true;
+        document.getElementById('puzzle-win').style.display = 'block';
+        setLabel('🎉 ¡Rompecabezas completo!');
+      }
+    }
+  } else if (!activePiece) {
+    // Auto-grab nearest unsolved piece within range
+    let nearest = null, minD = Infinity;
+    pieces.forEach(p => {
+      if (p.solved) return;
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+      const d = Math.hypot(ax - cx, ay - cy);
+      if (d < Math.min(p.w, p.h) * 0.6 && d < minD) { minD = d; nearest = p; }
+    });
+    activePiece = nearest;
+  }
+  renderPuzzle();
+}
+
+// Hook puzzle into the existing pointer/draw loop
+const _origDrawLaser = drawLaser;
+drawLaser = function() {
+  _origDrawLaser();
+  if (current === 4) {
+    if (!ptrActive && activePiece) {
+      // Pointer went away — release the piece
+      activePiece = null;
+    }
+    if (ptrActive) puzzlePointerUpdate();
+  }
+};
+
+// Init puzzle when entering slide 5
+const _origGoToSlide = goToSlide;
+// We patch after goToSlide is defined — done via MutationObserver trick below
+
+function puzzleLoop() {
+  if (current === 4 && puzzleInited) renderPuzzle();
+  requestAnimationFrame(puzzleLoop);
+}
+puzzleLoop();
+</script>
+</body>
+</html>
